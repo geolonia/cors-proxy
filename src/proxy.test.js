@@ -95,11 +95,17 @@ describe("proxy", () => {
     assert.deepEqual(requested, [SHEET, CONTENT]);
   });
 
-  it("should not follow a redirect to another site", async () => {
-    responses[SHEET] = () => redirect("https://example.com/");
-    assert.equal((await call(SHEET)).statusCode, 502);
-    assert.deepEqual(requested, [SHEET]);
-  });
+  for (const location of [
+    "https://example.com/",
+    "https://1.2.3.4.bc.googleusercontent.com/",
+    "http://doc-0s-1c-sheets.googleusercontent.com/",
+  ]) {
+    it(`should not follow a redirect to ${location}`, async () => {
+      responses[SHEET] = () => redirect(location);
+      assert.equal((await call(SHEET)).statusCode, 502);
+      assert.deepEqual(requested, [SHEET]);
+    });
+  }
 
   it("should stop after too many redirects", async () => {
     responses[SHEET] = () => redirect(SHEET);

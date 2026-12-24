@@ -40,9 +40,10 @@ const SPREADSHEETS = "https://docs.google.com/spreadsheets/";
 // The limit on the target is what stops this from being an open proxy.
 const isSpreadsheet = (url) => url.href.startsWith(SPREADSHEETS);
 
-// Google answers a CSV export with a redirect to this domain.
+// Google answers a CSV export with a redirect to a host such as
+// doc-10-80-sheets.googleusercontent.com.
 const isAllowedRedirect = (url) =>
-  isSpreadsheet(url) || url.hostname.endsWith(".googleusercontent.com");
+  isSpreadsheet(url) || url.hostname.endsWith("-sheets.googleusercontent.com");
 
 // Follows redirects by hand, so that every hop is checked.
 const fetchSpreadsheet = async (target, origin) => {
