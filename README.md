@@ -1,6 +1,8 @@
 # CORS Proxy
 
-Geolonia CORS Proxy.
+Geolonia CORS Proxy. It returns the content of a published Google Sheet with a CORS header, so that a website can read it as CSV.
+
+Only `https://docs.google.com/spreadsheets/...` addresses are allowed as `target`. The allowed origins are in `src/referrers.json`; a client that is not a browser can send any origin, so that list protects nothing.
 
 ## Usage
 
