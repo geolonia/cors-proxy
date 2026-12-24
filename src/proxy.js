@@ -5,7 +5,7 @@ const defaultHeaders = {
 };
 
 const MAX_REDIRECTS = 5;
-// Shorter than the default Lambda timeout of 6 seconds.
+// Shorter than the timeout in serverless.yml.
 const TIMEOUT_MS = 5000;
 
 const reply = (statusCode, message) => ({
@@ -47,8 +47,7 @@ const isAllowedRedirect = (url) =>
 // Follows redirects by hand, so that every hop is checked.
 const fetchSpreadsheet = async (target, origin) => {
   const signal = AbortSignal.timeout(TIMEOUT_MS);
-  // Only the part after the fixed address comes from the client.
-  let url = new URL(`${SPREADSHEETS}${target.href.slice(SPREADSHEETS.length)}`);
+  let url = target;
   for (let i = 0; i <= MAX_REDIRECTS; i++) {
     const res = await fetch(url, {
       headers: { Origin: origin },
