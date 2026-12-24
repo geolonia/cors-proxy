@@ -42,8 +42,9 @@ const isSpreadsheet = (url) => url.href.startsWith(SPREADSHEETS);
 
 // Google answers a CSV export with a redirect to a host such as
 // doc-10-80-sheets.googleusercontent.com.
+const SHEETS_CONTENT_HOST = /^[a-z0-9-]+-sheets\.googleusercontent\.com$/;
 const isAllowedRedirect = (url) =>
-  isSpreadsheet(url) || url.hostname.endsWith("-sheets.googleusercontent.com");
+  isSpreadsheet(url) || SHEETS_CONTENT_HOST.test(url.hostname);
 
 // Follows redirects by hand, so that every hop is checked.
 const fetchSpreadsheet = async (target, origin) => {
@@ -55,12 +56,14 @@ const fetchSpreadsheet = async (target, origin) => {
       redirect: "manual",
       signal,
     });
-    const location = res.headers.get("location");
-    if (res.status < 300 || res.status >= 400 || !location) {
-      if (!res.ok) {
-        throw new Error(`The target answered with status ${res.status}.`);
-      }
+    if (res.ok) {
       return res.text();
+    }
+    // An unread body keeps the connection open.
+    await res.body?.cancel();
+    const location = res.headers.get("location");
+    if (res.status >= 400 || !location) {
+      throw new Error(`The target answered with status ${res.status}.`);
     }
     const next = parseHttpsUrl(location, url);
     if (!next || !isAllowedRedirect(next)) {

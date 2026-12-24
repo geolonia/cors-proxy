@@ -107,6 +107,21 @@ describe("proxy", () => {
     });
   }
 
+  for (const [name, status, headers] of [
+    ["a redirect", 307, { location: CONTENT }],
+    ["a refused redirect", 307, { location: "https://evil.example.com/" }],
+    ["an error", 500, {}],
+  ]) {
+    it(`should cancel the unread body of ${name}`, async () => {
+      let cancelled = false;
+      const body = new ReadableStream({ cancel: () => (cancelled = true) });
+      responses[SHEET] = () => new Response(body, { status, headers });
+      responses[CONTENT] = () => new Response("a,b\n");
+      await call(SHEET);
+      assert.equal(cancelled, true);
+    });
+  }
+
   it("should stop after too many redirects", async () => {
     responses[SHEET] = () => redirect(SHEET);
     assert.equal((await call(SHEET)).statusCode, 502);
