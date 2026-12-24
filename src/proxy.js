@@ -34,10 +34,11 @@ const parseHttpsUrl = (value, base) => {
   }
 };
 
+const SPREADSHEETS = "https://docs.google.com/spreadsheets/";
+
 // The Origin header is set by the client, so it cannot keep anyone out.
 // The limit on the target is what stops this from being an open proxy.
-const isSpreadsheet = (url) =>
-  url.hostname === "docs.google.com" && url.pathname.startsWith("/spreadsheets/");
+const isSpreadsheet = (url) => url.href.startsWith(SPREADSHEETS);
 
 // Google answers a CSV export with a redirect to this domain.
 const isAllowedRedirect = (url) =>
@@ -46,7 +47,8 @@ const isAllowedRedirect = (url) =>
 // Follows redirects by hand, so that every hop is checked.
 const fetchSpreadsheet = async (target, origin) => {
   const signal = AbortSignal.timeout(TIMEOUT_MS);
-  let url = target;
+  // Only the part after the fixed address comes from the client.
+  let url = new URL(`${SPREADSHEETS}${target.href.slice(SPREADSHEETS.length)}`);
   for (let i = 0; i <= MAX_REDIRECTS; i++) {
     const res = await fetch(url, {
       headers: { Origin: origin },
