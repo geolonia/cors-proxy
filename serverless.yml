@@ -23,6 +23,8 @@ package:
 functions:
   proxy:
     handler: src/proxy.handler
+    # A hard limit on the cost if someone floods the endpoint.
+    reservedConcurrency: 5
     events:
       - http:
           path: proxy

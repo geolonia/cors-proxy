@@ -1,52 +1,118 @@
 const assert = require("assert");
-const proxy = require("./proxy").handler;
+const { handler } = require("./proxy");
 
-// helpers
-const createEvent = (target, origin) => {
-  return {
-    queryStringParameters: { target },
-    headers: { origin },
-  };
-};
-const callback = (error, result) => result;
+const SHEET =
+  "https://docs.google.com/spreadsheets/d/e/abc/pub?gid=0&single=true&output=csv";
+const CONTENT = "https://doc-0s-1c-sheets.googleusercontent.com/pub/abc?output=csv";
 
-describe("tests", () => {
-  it("should return CORS header 1", async () => {
-    const event = createEvent("https://exmaple.com", "https://geolonia.com");
-    const { statusCode, headers } = await proxy(event, {}, callback);
+const call = (target, origin = "https://geolonia.com") =>
+  handler({ queryStringParameters: { target }, headers: { origin } });
+const redirect = (location) =>
+  new Response(null, { status: 307, headers: { location } });
+
+describe("proxy", () => {
+  const originalFetch = global.fetch;
+  const originalError = console.error;
+  let requested;
+  let responses;
+
+  beforeEach(() => {
+    requested = [];
+    responses = { [SHEET]: () => new Response("a,b\n1,2\n") };
+    global.fetch = async (url) => {
+      requested.push(String(url));
+      return responses[String(url)]();
+    };
+    console.error = () => {};
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    console.error = originalError;
+  });
+
+  for (const origin of [
+    "https://geolonia.com",
+    "https://hoge.geolonia.com",
+    "https://iemeshi.jp",
+    "https://hikone.iemeshi.jp",
+    "http://localhost:12345",
+  ]) {
+    it(`should return the CSV with a CORS header for ${origin}`, async () => {
+      const { statusCode, headers, body } = await call(SHEET, origin);
+      assert.equal(statusCode, 200);
+      assert.equal(headers["access-control-allow-origin"], "*");
+      assert.equal(body, "a,b\n1,2\n");
+    });
+  }
+
+  for (const origin of [
+    "https://evil.example.com",
+    "https://geolonia.com.example.com",
+    "https://xgeolonia.com",
+    "https://a.geoloniaxcom",
+    "https://evil.example.com/https://geolonia.com",
+  ]) {
+    it(`should refuse the origin ${origin}`, async () => {
+      assert.equal((await call(SHEET, origin)).statusCode, 403);
+      assert.deepEqual(requested, []);
+    });
+  }
+
+  for (const target of [
+    "https://example.com",
+    "http://docs.google.com/spreadsheets/d/abc/export",
+    "https://docs.google.com/document/d/abc",
+    "https://docs.google.com/spreadsheets/../document/d/abc",
+    "https://docs.google.com.example.com/spreadsheets/d/abc",
+    "https://docs.google.com@example.com/spreadsheets/d/abc",
+    "https://user:pass@docs.google.com/spreadsheets/d/abc",
+    "https://docs.google.com:8443/spreadsheets/d/abc",
+    CONTENT,
+    "http://169.254.169.254/latest/meta-data/",
+    "file:///etc/passwd",
+    "nonsense",
+    "%",
+  ]) {
+    it(`should refuse the target ${target}`, async () => {
+      assert.equal((await call(target)).statusCode, 403);
+      assert.deepEqual(requested, []);
+    });
+  }
+
+  it("should fail without target or origin", async () => {
+    assert.equal((await call(undefined)).statusCode, 400);
+    assert.equal((await call(SHEET, null)).statusCode, 400);
+    assert.equal((await handler({})).statusCode, 400);
+  });
+
+  it("should follow Google's redirect to the content", async () => {
+    responses[SHEET] = () => redirect(CONTENT);
+    responses[CONTENT] = () => new Response("a,b\n");
+    const { statusCode, body } = await call(SHEET);
     assert.equal(statusCode, 200);
-    assert.equal(headers["access-control-allow-origin"], "*");
+    assert.equal(body, "a,b\n");
+    assert.deepEqual(requested, [SHEET, CONTENT]);
   });
 
-  it("should return CORS header 2", async () => {
-    const event = createEvent("https://exmaple.com", "http://localhost:12345");
-    const { statusCode, headers } = await proxy(event, {}, callback);
-    assert.equal(statusCode, 200);
-    assert.equal(headers["access-control-allow-origin"], "*");
+  it("should not follow a redirect to another site", async () => {
+    responses[SHEET] = () => redirect("https://example.com/");
+    assert.equal((await call(SHEET)).statusCode, 502);
+    assert.deepEqual(requested, [SHEET]);
   });
 
-  it("should return CORS header 3", async () => {
-    const event = createEvent(
-      "https://exmaple.com",
-      "https://hoge.geolonia.com"
-    );
-    const { statusCode, headers } = await proxy(event, {}, callback);
-    assert.equal(statusCode, 200);
-    assert.equal(headers["access-control-allow-origin"], "*");
+  it("should stop after too many redirects", async () => {
+    responses[SHEET] = () => redirect(SHEET);
+    assert.equal((await call(SHEET)).statusCode, 502);
+    assert.equal(requested.length, 6);
   });
 
-  it("should fail without target", async () => {
-    const event = createEvent(undefined, "https://geolonia.com");
-    const { statusCode } = await proxy(event, {}, callback);
-    assert.equal(statusCode, 400);
-  });
-
-  it("should fail with invalid origin", async () => {
-    const event = createEvent(
-      "https://exmaple.com",
-      "https://evil.kamataryo.com"
-    );
-    const { statusCode } = await proxy(event, {}, callback);
-    assert.equal(statusCode, 403);
+  it("should answer 502 when the target fails", async () => {
+    responses[SHEET] = () => new Response("not found", { status: 404 });
+    assert.equal((await call(SHEET)).statusCode, 502);
+    responses[SHEET] = () => {
+      throw new Error("network");
+    };
+    assert.equal((await call(SHEET)).statusCode, 502);
   });
 });
